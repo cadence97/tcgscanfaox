@@ -1,4 +1,6 @@
 import { GAMES } from '../games/types';
+import { LANG_NAME } from '../scan/details';
+import { DEFAULT_LANG_FACTORS } from '../services/language';
 import { ADS_ENABLED } from '../config/ads';
 import { APP_VERSION } from '../services/updates';
 import { PRO_FOR_SALE } from '../config/pro';
@@ -239,6 +241,32 @@ export default function ProfileScreen() {
                 );
               })}
             </View>
+          </Panel>
+
+          {/* language prices */}
+          <Txt v="label" style={{ marginTop: 8 }}>
+            LANGUAGE PRICES
+          </Txt>
+          <Panel>
+            <Txt v="small" style={{ marginBottom: 8 }}>
+              Used when a card in another language has no price of its own: English price × this. Shown as "est." on the card.
+            </Txt>
+            {(['de', 'fr', 'it', 'es', 'pt', 'ja', 'ko', 'zhs', 'zht', 'ru'] as const).map((l) => {
+              const v = settings.langFactors?.[l] ?? DEFAULT_LANG_FACTORS[l];
+              const set = (n: number) => st.setSettings({ langFactors: { ...(settings.langFactors ?? {}), [l]: Math.max(0.1, Math.min(3, Math.round(n * 100) / 100)) } });
+              return (
+                <View key={l} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
+                  <Txt style={{ flex: 1 }}>{LANG_NAME[l]}</Txt>
+                  <Pressable onPress={() => set(v - 0.05)} hitSlop={8} style={{ paddingHorizontal: 12, paddingVertical: 2 }}>
+                    <Txt v="bodyBold" color={t.accent}>−</Txt>
+                  </Pressable>
+                  <Txt v="num" style={{ fontSize: 15, minWidth: 52, textAlign: 'center' }}>×{v.toFixed(2)}</Txt>
+                  <Pressable onPress={() => set(v + 0.05)} hitSlop={8} style={{ paddingHorizontal: 12, paddingVertical: 2 }}>
+                    <Txt v="bodyBold" color={t.accent}>+</Txt>
+                  </Pressable>
+                </View>
+              );
+            })}
           </Panel>
 
           {/* oracle */}

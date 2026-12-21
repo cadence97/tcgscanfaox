@@ -7,6 +7,7 @@ export const __setFetcher = (f: (path: string) => Promise<any>) => (scryGet = f)
 import { Clues, nameMatch, norm, setCodeVariants } from './parse';
 import { matchName, namesReady } from './names';
 import { artDistance } from '../../modules/scan-vision';
+import { mtgPromoScore } from './details';
 
 /** swappable for tests */
 let artDist: (sig: number[], urls: string[]) => Promise<number[]> = artDistance;
@@ -157,14 +158,17 @@ function score(c: any, clues: Clues, border: Border, sizeOf?: Map<string, number
   if (clues.set && setCodeVariants(clues.set).includes(String(c.set).toUpperCase())) s += 6;
   if (clues.number && String(c.collector_number).toLowerCase() === clues.number) s += 4;
   if (clues.artist && c.artist && nameMatch(clues.artist, c.artist) >= 0.7) s += 3;
-  if (clues.year && year && Math.abs(year - clues.year) <= 1) s += 2;
+  if (clues.year && year === clues.year) s += 3;
+  else if (clues.year && year && Math.abs(year - clues.year) <= 1) s += 1;
   if (border && c.border_color === border) s += 2;
   if (border && c.border_color && c.border_color !== border && (c.border_color === 'white' || c.border_color === 'black')) s -= 3;
   // the "SET • EN" footer only exists on 2015+ frames
   if (clues.modernFooter && c.frame && c.frame !== '2015' && c.frame !== 'future') s -= 2;
   if (!clues.modernFooter && clues.year && c.frame === '2015') s -= 2;
-  // promos / oversized / digital rarely come out of a bulk box
-  if (c.promo || c.oversized || c.digital) s -= 2;
+  // promos: only when a promo mark was seen (FNM / DCI / MAGIC watermark, stamps); otherwise a
+  // little less likely than the regular printing. Oversized / digital never come out of a box.
+  s += mtgPromoScore(c, clues.marks ?? []);
+  if (c.oversized || c.digital) s -= 3;
   return s;
 }
 

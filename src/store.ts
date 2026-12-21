@@ -37,7 +37,7 @@ export function withPrice(c: ScannedCard): ScannedCard {
   if (c.game && c.game !== 'mtg' && c.finishPrices) {
     const f = c.finish ?? (c.foil ? 'foil' : 'normal');
     const base = priceFor(c.finishPrices, f);
-    const m = CONDITION_MULT[c.condition ?? 'NM'];
+    const m = CONDITION_MULT[c.condition ?? 'NM'] * (c.langFactor ?? 1);
     return { ...c, finish: f, foil: isShiny(f), priceUsd: base == null ? null : Math.round(base * m * 100) / 100 };
   }
   if (c.prices) {
@@ -45,7 +45,7 @@ export function withPrice(c: ScannedCard): ScannedCard {
     c = { ...c, priceNonfoil: p.n, priceFoil: p.f, priceFrom: p.from };
   }
   const base = c.foil ? c.priceFoil ?? c.priceNonfoil : c.priceNonfoil ?? c.priceFoil;
-  const m = CONDITION_MULT[c.condition ?? 'NM'];
+  const m = CONDITION_MULT[c.condition ?? 'NM'] * (c.langFactor ?? 1);
   return { ...c, priceUsd: base == null ? null : Math.round(base * m * 100) / 100 };
 }
 
@@ -78,6 +78,8 @@ export interface Settings {
   showNzd: boolean;
   /** show the foil detector's raw scores on the scan screen, for tuning */
   foilReadout: boolean;
+  /** price multiplier per language when a card has no price of its own (see services/language.ts) */
+  langFactors: Record<string, number>;
 }
 
 interface State {
@@ -110,6 +112,8 @@ interface State {
   addScan: (c: ScannedCard, xp: number) => void;
   toggleFoil: (uid: string) => void;
   updateScan: (uid: string, next: ScannedCard) => void;
+  /** the scanner's own later correction (not counted as a manual fix) */
+  refineScan: (uid: string, next: ScannedCard) => void;
   removeScan: (uid: string) => void;
   clearSession: () => void;
   // collections
@@ -170,6 +174,7 @@ const initial = {
     gameMode: 'auto',
     showNzd: true,
     foilReadout: false,
+    langFactors: {},
   } as Settings,
   session: [] as ScannedCard[],
   sessionStarted: Date.now(),
@@ -237,6 +242,7 @@ export const useStore = create<State>()(
         set({ session: get().session.map((c) => (c.uid !== u ? c : withPrice({ ...next, uid: c.uid, scannedAt: c.scannedAt }))) });
         get().bump('fixes');
       },
+      refineScan: (u, next) => set({ session: get().session.map((c) => (c.uid !== u ? c : withPrice({ ...next, uid: c.uid, scannedAt: c.scannedAt }))) }),
       removeScan: (u) => set({ session: get().session.filter((c) => c.uid !== u) }),
       clearSession: () => set({ session: [], sessionStarted: Date.now() }),
 
@@ -258,7 +264,7 @@ export const useStore = create<State>()(
         set({
           collections: get().collections.map((col) =>
             ids.includes(col.id)
-              ? { ...col, cards: [...cards.map((c) => ({ ...c, uid: uid(), watchBase: c.priceUsd })), ...col.cards] }
+              ? { ...col, cards: [...cards.map((c) => ({ ...c, alternatives: undefined, uid: uid(), watchBase: c.priceUsd })), ...col.cards] }
               : col
           ),
         });

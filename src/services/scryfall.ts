@@ -102,6 +102,9 @@ export function mapCard(c: any, foil = false): ScannedCard {
     artCrop: c.image_uris?.art_crop ?? face.image_uris?.art_crop,
     game: 'mtg',
     flavorName: c.flavor_name ?? face.flavor_name ?? undefined,
+    watermark: c.watermark ?? face.watermark ?? undefined,
+    promoTypes: c.promo_types ?? undefined,
+    setType: c.set_type ?? undefined,
     variant: mtgVariant(c),
     finishes: (c.finishes ?? ['nonfoil']).map((f: string) => (f === 'nonfoil' ? 'normal' : f === 'etched' ? 'etched' : 'foil')),
   };

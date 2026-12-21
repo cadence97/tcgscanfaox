@@ -15,7 +15,7 @@ export function toDeckList(cards: { card: ScannedCard; qty: number }[]) {
 export function groupCards(cards: ScannedCard[]) {
   const m = new Map<string, { card: ScannedCard; qty: number }>();
   cards.forEach((c) => {
-    const k = `${c.id}|${c.finish ?? c.foil}|${c.condition ?? 'NM'}`;
+    const k = `${c.id}|${c.finish ?? c.foil}|${c.condition ?? 'NM'}|${c.lang ?? 'en'}`;
     const e = m.get(k);
     if (e) e.qty++;
     else m.set(k, { card: c, qty: 1 });
@@ -43,6 +43,7 @@ export function toCSV(cards: ScannedCard[]) {
       q(card.variant ?? ''),
       q(FINISH_LABEL[card.finish ?? (card.foil ? 'foil' : 'normal')]),
       card.condition ?? 'NM',
+      (card.lang ?? 'en').toUpperCase(),
       card.priceUsd ?? '',
       nzd(card.priceUsd) ?? '',
       shopPriceNzd(card.priceUsd) ?? '',
@@ -51,7 +52,7 @@ export function toCSV(cards: ScannedCard[]) {
       card.needsCheck ? 'check' : '',
     ].join(',')
   );
-  return ['Quantity,Game,Name,Set,Set name,Number,Rarity,Variant,Finish,Condition,Price USD,Price NZD,Shop price NZD,TCGplayer ID,Image,Check', ...rows].join('\n');
+  return ['Quantity,Game,Name,Set,Set name,Number,Rarity,Variant,Finish,Condition,Language,Price USD,Price NZD,Shop price NZD,TCGplayer ID,Image,Check', ...rows].join('\n');
 }
 
 export async function shareText(title: string, text: string) {

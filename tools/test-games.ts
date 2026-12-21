@@ -78,6 +78,9 @@ eq('pkmn base WOTC', p.wotc, true);
 eq('pkmn base year', p.year, 1999);
 eq('pkmn TG number', parsePokemon([L('Pikachu 60 HP', 0.4, 0.05), L('TG05/TG30', 0.2, 0.95)]).number, 'TG5');
 eq('not secret 136/189', isSecret('136', '189'), false);
+eq('black star promo code', parsePokemon([L('Pikachu 60 HP', 0.4, 0.05), L('SWSH050', 0.15, 0.95)]).promo, 'SWSH050');
+eq('SV black star with EN', parsePokemon([L('Mew ex 180 HP', 0.4, 0.05), L('SVP EN 053', 0.15, 0.95)]).promo, 'SVP053');
+eq('regular card has no promo code', parsePokemon(charizardSIR).promo, null);
 
 // TCGdex record (shape from api.tcgdex.net/v2/en/cards/{id})
 const tcgdexSir = {

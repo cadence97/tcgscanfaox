@@ -13,7 +13,7 @@ module.exports = function withMlkitOcr(config) {
     manifest.$['xmlns:tools'] = manifest.$['xmlns:tools'] || 'http://schemas.android.com/tools';
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(c.modResults);
     app['meta-data'] = (app['meta-data'] || []).filter((m) => m.$['android:name'] !== KEY);
-    app['meta-data'].push({ $: { 'android:name': KEY, 'android:value': 'barcode_ui,ocr', 'tools:replace': 'android:value' } });
+    app['meta-data'].push({ $: { 'android:name': KEY, 'android:value': 'barcode_ui,ocr,ocr_japanese,ocr_korean,ocr_chinese', 'tools:replace': 'android:value' } });
     return c;
   });
 };

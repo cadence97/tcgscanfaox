@@ -25,6 +25,8 @@ export interface PokemonClues {
   year: number | null;
   wotc: boolean;
   firstEdition: boolean;
+  /** black star promo code ("SWSH050", "SVP 050", "SM60"): no "123/198" number on these */
+  promo?: string | null;
 }
 
 const STAGE = /\b(BASIC|STAGE\s?[12]|BREAK|MEGA|VMAX|VSTAR|V-UNION|LEVEL\s?X|TRAINER|SUPPORTER|ITEM|STADIUM|POK[EÉ]MON TOOL|ENERGY|TERA)\b/gi;
@@ -62,7 +64,14 @@ export function parsePokemon(lines: PlacedLine[]): PokemonClues {
   // "©1995, 96, 98, 99 Nintendo … ©1999 Wizards": the latest year is the print's
   const years = [...all.matchAll(/©\s?((?:19|20)\d{2})/g)].map((x) => parseInt(x[1], 10));
   const y = years.length ? [String(Math.max(...years)), String(Math.max(...years))] : null;
+  // black star promos print a code instead of number/total
+  let promo: string | null = null;
+  if (!m) {
+    const pm = (bottom || all).toUpperCase().match(/\b(SWSH|SVP|SM|XY|BW|DP|HGSS|NP)\s?(?:EN\s?)?(\d{1,3})\b/);
+    if (pm) promo = `${pm[1]}${pm[2]}`;
+  }
   return {
+    promo,
     name: pokemonName(lines),
     number,
     total,
@@ -164,6 +173,14 @@ export async function pokemonCandidates(cl: PokemonClues): Promise<Candidate[]> 
       add(await getJson(`${API}/cards?localId=eq:${encodeURIComponent(id)}${q}`).catch(() => []));
     }
   }
+  // black star promos: TCGdex ids look like "swshp-SWSH050", "svp-050", "smp-SM60"
+  if (cl.promo) {
+    const [, pre, num] = cl.promo.match(/^([A-Z]+)(\d+)$/) ?? [];
+    const bare = String(parseInt(num, 10));
+    for (const id of new Set([cl.promo, `${pre}${num.padStart(3, '0')}`, num.padStart(3, '0'), `${pre}${bare.padStart(2, '0')}`, `${pre}${bare}`])) {
+      add(await getJson(`${API}/cards?localId=eq:${encodeURIComponent(id)}`).catch(() => []));
+    }
+  }
   if (!briefs.length && cl.name) add(await getJson(`${API}/cards?name=eq:${encodeURIComponent(cl.name)}`).catch(() => []));
   if (!briefs.length && cl.name) add(await getJson(`${API}/cards?name=like:${encodeURIComponent(cl.name)}`).catch(() => []));
 
@@ -185,6 +202,10 @@ export async function pokemonCandidates(cl: PokemonClues): Promise<Candidate[]> 
     const y = parseInt(String(c.set?.releaseDate ?? '').slice(0, 4), 10);
     if (cl.year && y && Math.abs(y - cl.year) <= 1) s += 1;
     if (cl.wotc && y && y > 2003) s -= 2;
+    // a promo code read: promo sets win; none read: regular sets are likelier
+    const promoSet = /p$/.test(String(c.set?.id ?? '')) || /promo/i.test(String(c.set?.name ?? ''));
+    if (cl.promo) s += promoSet ? 5 : -3;
+    else if (promoSet) s -= 1;
     return s;
   };
   return full

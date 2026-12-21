@@ -1,7 +1,7 @@
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { CameraView } from 'expo-camera';
 import { ScannedCard } from '../types';
-import { glance, look, Look, Rect } from './capture';
+import { detailLook, glance, look, Look, Rect } from './capture';
 import { cluesFrom } from './parse';
 import type { Quad } from './layout';
 import { identify, quickName, refineByArt, sameName } from './match';
@@ -12,6 +12,11 @@ import { FINISH_LABEL } from '../games/types';
 import { FoilVerdict, FoilWatcher } from './foil';
 import { useStore, withPrice } from '../store';
 import { identifyByPicture, pictureVerdict } from '../vision/byPicture';
+import { refineWithDetail } from '../vision/detail';
+import { detectLanguage, promoMarks } from './details';
+import { inLanguage } from '../services/language';
+import { mapCard } from '../services/scryfall';
+import { candidateToCard } from '../games/identify';
 
 /**
  * The hands-free loop, built for speed (name first, printing second).
@@ -65,12 +70,24 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
   const lastCard = useRef<ScannedCard | null>(null);
   const foil = useRef(new FoilWatcher());
   const lastGame = useRef<Game | null>(null);
+  /** the card that has had its detail look (one per card) */
+  const detailDone = useRef<string | null>(null);
   const [foilSeen, setFoilSeen] = useState<FoilVerdict | null>(null);
   const [game, setGame] = useState<Game | null>(null);
   const geo = useRef({ finder, card });
   geo.current = { finder, card };
   const cbs = useRef({ onCard, onRefine });
   cbs.current = { onCard, onRefine };
+
+  /** First-pass extras for a fresh match: promo marks seen, language, the close matches. */
+  const finish = async (c: ScannedCard, seen: Look, alts: ScannedCard[]): Promise<ScannedCard> => {
+    const g = c.game ?? 'mtg';
+    const marks = promoMarks(seen.placed, g);
+    let out: ScannedCard = { ...c, marks: marks.length ? marks : undefined, alternatives: alts.filter((a) => a.id !== c.id).slice(0, 5) };
+    const lang = detectLanguage(seen.placed, g, seen.cjk ?? []);
+    if (lang.lang && lang.lang !== (out.lang ?? 'en')) out = await inLanguage(out, lang.lang).catch(() => out);
+    return out;
+  };
 
   /**
    * Picture match → card. Returns undefined when the picture didn't settle it (fall back to
@@ -79,8 +96,10 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
   const handlePicture = async (seen: Look, pic: { g: string; i: number; d: number }[], manual: boolean): Promise<ScannedCard | null | undefined> => {
     setPhase('reading');
     const clues = seen.footer.length || seen.title.length ? cluesFrom(seen.title, seen.footer) : null;
+    if (clues) clues.marks = promoMarks(seen.placed, 'mtg');
     const m = await identifyByPicture(pic, clues, seen.placed, seen.border).catch(() => null);
     if (!m) return undefined;
+    m.card = await finish(m.card, seen, m.group);
     lastGame.current = m.game;
     setGame(m.game);
     const key = `${m.card.id}|${m.card.variant ?? ''}`;
@@ -112,6 +131,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
       setPhase(seen.quad ? (steady ? 'locked' : 'found') : 'unsure');
       return null;
     }
+    m.card = await finish(m.card, seen, m.candidates.slice(0, 6).map((c) => candidateToCard(g, c)));
     const key = `${m.card.id}|${m.card.variant ?? ''}`;
     if (!manual && lastName.current === key) {
       setPhase('hold');
@@ -178,6 +198,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
     if (g && g !== 'mtg') return handleOther(g, seen, manual, steady);
 
     let clues = cluesFrom(seen.title, seen.footer);
+    clues.marks = promoMarks(seen.placed, 'mtg');
     if (!clues.title && seen.whole.length) clues = { ...cluesFrom(seen.whole, []), set: clues.set, number: clues.number, artist: clues.artist, year: clues.year, modernFooter: clues.modernFooter, lang: clues.lang };
 
     if (!clues.title && !clues.set) {
@@ -207,11 +228,13 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
     if (fast) setSeenName(fast);
     setPhase('reading');
 
+    if (!clues.marks) clues.marks = promoMarks(seen.placed, 'mtg');
     const m = await identify(clues, seen.border);
     if (!m) {
       setPhase('unsure');
       return null;
     }
+    m.card = await finish(m.card, seen, (m.candidates ?? []).slice(0, 6).map((c: any) => mapCard(c, !(c.finishes ?? ['nonfoil']).includes('nonfoil'))));
     if (!manual && lastName.current && sameName(m.card.name, lastName.current)) {
       setPhase('hold');
       return null;
@@ -245,6 +268,24 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
       if (!c || busy.current || !geo.current.finder.w) return null;
       busy.current = true;
       try {
+        // one detail look per card, while it's still held: sharper text, language, close-ups
+        const held = lastCard.current;
+        if (!manual && held && detailDone.current !== held.uid) {
+          detailDone.current = held.uid;
+          const d = await detailLook(c, geo.current.finder, geo.current.card).catch(() => null);
+          if (d?.quad && lastCard.current?.uid === held.uid) {
+            const lines = d.cardLines?.length ? d.cardLines : d.placed;
+            const r = await refineWithDetail(held, lines, d.regions, d.cjk ?? []).catch(() => null);
+            if (r?.changed && lastCard.current?.uid === held.uid) {
+              lastCard.current = r.card;
+              // keep the same kind of key the path that added it uses (picture/other: id, Magic text: name)
+              lastName.current = lastName.current?.includes('|') ? `${r.card.id}|${r.card.variant ?? ''}` : r.card.name;
+              setSeenName(r.card.flavorName ?? (r.card.variant ? `${r.card.name} · ${r.card.variant}` : r.card.name));
+              cbs.current.onRefine?.(held.uid, r.card);
+            }
+          }
+          return null;
+        }
         // fast frame first; a real photo when the frame copy isn't available, on the orb
         // tap, or when a card has sat there unread for a few looks (focus / glare)
         const wantPhoto = manual || unread.current >= 4;

@@ -22,6 +22,8 @@ export interface Clues {
   total?: string | null;
   /** a ★ by the collector number: the foil printing (8th Edition to Magic 2015 core sets, many promos) */
   star?: boolean;
+  /** promo marks seen anywhere on the card (FNM / DCI / MAGIC watermark, stamps) */
+  marks?: import('./details').PromoMark[];
   /** Scryfall language code from the footer ("SET • DE" → "de"), null if not printed */
   lang?: string | null;
 }

@@ -18,6 +18,9 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -95,6 +98,24 @@ class ScanVisionModule : Module() {
 
     AsyncFunction("analyzeView") { viewTag: Int, finderW: Double, finderH: Double ->
       analyzePreview(viewTag, finderW, finderH)
+    }
+
+    /**
+     * Detail look: everything analyzeView does, plus a sharp read of the straightened card
+     * (text placed exactly on the card), the Japanese / Korean / Chinese readers when the
+     * card has little Latin text, and close-up region prints for telling look-alikes apart.
+     */
+    AsyncFunction("analyzeViewDetail") { viewTag: Int, finderW: Double, finderH: Double ->
+      analyzePreview(viewTag, finderW, finderH, true)
+    }
+
+    AsyncFunction("analyzeDetail") { uri: String, finderW: Double, finderH: Double ->
+      analyzePhoto(uri, finderW, finderH, true)
+    }
+
+    /** Close-up region distance from the camera card to each candidate printing's image. */
+    AsyncFunction("detailDistance") { sig: List<Double>, urls: List<String> ->
+      detailDistances(sig, urls)
     }
 
     AsyncFunction("artDistance") { sig: List<Double>, urls: List<String> ->
@@ -184,13 +205,13 @@ class ScanVisionModule : Module() {
     return null
   }
 
-  private fun analyzePreview(viewTag: Int, finderW: Double, finderH: Double): Map<String, Any?> {
+  private fun analyzePreview(viewTag: Int, finderW: Double, finderH: Double, detail: Boolean = false): Map<String, Any?> {
     val t0 = System.currentTimeMillis()
     val frame = grabPreview(viewTag) ?: return mapOf("grabbed" to false)
     val toFree = arrayListOf(frame)
     try {
       // the preview view is the viewfinder, so its pixels map straight onto it
-      return analyzeVisible(frame, finderW, toFree, t0) + ("grabbed" to true)
+      return analyzeVisible(frame, finderW, toFree, t0, detail) + ("grabbed" to true)
     } catch (e: Throwable) {
       throw CodedException("ANALYZE_FAILED", e.message ?: "Could not read the camera frame", e)
     } finally {
@@ -198,7 +219,7 @@ class ScanVisionModule : Module() {
     }
   }
 
-  private fun analyzePhoto(uri: String, finderW: Double, finderH: Double): Map<String, Any?> {
+  private fun analyzePhoto(uri: String, finderW: Double, finderH: Double, detail: Boolean = false): Map<String, Any?> {
     val t0 = System.currentTimeMillis()
     val toFree = ArrayList<Bitmap>()
     try {
@@ -229,7 +250,7 @@ class ScanVisionModule : Module() {
       val vh = min(H, (finderH / s).roundToInt()).coerceAtLeast(16)
       val vis = Bitmap.createBitmap(bmp, ((W - vw) / 2).coerceAtLeast(0), ((H - vh) / 2).coerceAtLeast(0), vw, vh)
       toFree.add(vis)
-      return analyzeVisible(vis, finderW, toFree, t0)
+      return analyzeVisible(vis, finderW, toFree, t0, detail)
     } catch (e: Throwable) {
       throw CodedException("ANALYZE_FAILED", e.message ?: "Could not analyse photo", e)
     } finally {
@@ -240,7 +261,7 @@ class ScanVisionModule : Module() {
   // ---------------------------------------------------------------- one look
 
   /** vis = exactly what the viewfinder shows. */
-  private fun analyzeVisible(vis: Bitmap, finderW: Double, toFree: ArrayList<Bitmap>, t0: Long): Map<String, Any?> {
+  private fun analyzeVisible(vis: Bitmap, finderW: Double, toFree: ArrayList<Bitmap>, t0: Long, detail: Boolean = false): Map<String, Any?> {
     val vw = vis.width
     val vh = vis.height
     val toFinder = finderW / vw
@@ -337,8 +358,116 @@ class ScanVisionModule : Module() {
     out["shine"] = shine
     out["hash"] = hash
     out["matches"] = matches
+    if (detail && quad != null) {
+      try {
+        out.putAll(detailLook(vis, quad, vw.toDouble() / sw))
+      } catch (_: Throwable) {}
+    }
     out["ms"] = System.currentTimeMillis() - t0
     return out
+  }
+
+  // ---------------------------------------------------------------- detail look
+
+  private val jaReader by lazy { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) }
+  private val koReader by lazy { TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()) }
+  private val zhReader by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
+
+  /** Straighten the card onto a w x h canvas. */
+  private fun flatten(vis: Bitmap, quad: DoubleArray, k: Double, cw: Int, ch: Int): Bitmap? {
+    val src = floatArrayOf(
+      (quad[0] * k).toFloat(), (quad[1] * k).toFloat(),
+      (quad[2] * k).toFloat(), (quad[3] * k).toFloat(),
+      (quad[4] * k).toFloat(), (quad[5] * k).toFloat(),
+      (quad[6] * k).toFloat(), (quad[7] * k).toFloat()
+    )
+    val dst = floatArrayOf(0f, 0f, cw.toFloat(), 0f, cw.toFloat(), ch.toFloat(), 0f, ch.toFloat())
+    val m = Matrix()
+    if (!m.setPolyToPoly(src, 0, dst, 0, 4)) return null
+    val flat = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+    Canvas(flat).drawBitmap(vis, m, Paint(Paint.FILTER_BITMAP_FLAG))
+    return flat
+  }
+
+  private fun readLines(reader: com.google.mlkit.vision.text.TextRecognizer, bmp: Bitmap): List<Map<String, Any>> {
+    val text = Tasks.await(reader.process(InputImage.fromBitmap(bmp, 0)), 15, TimeUnit.SECONDS)
+    val out = ArrayList<Map<String, Any>>()
+    for (block in text.textBlocks) for (line in block.lines) {
+      val bb = line.boundingBox ?: continue
+      out.add(
+        mapOf(
+          "t" to line.text,
+          "u" to (bb.left + bb.width() / 2.0) / bmp.width,
+          "v" to (bb.top + bb.height() / 2.0) / bmp.height,
+          "rh" to bb.height().toDouble() / bmp.height
+        )
+      )
+    }
+    return out
+  }
+
+  private fun detailLook(vis: Bitmap, quad: DoubleArray, k: Double): Map<String, Any?> {
+    val flat = flatten(vis, quad, k, RegionPrint.W, RegionPrint.H) ?: return emptyMap()
+    try {
+      val all = IntArray(RegionPrint.W * RegionPrint.H)
+      flat.getPixels(all, 0, RegionPrint.W, 0, 0, RegionPrint.W, RegionPrint.H)
+      val res = HashMap<String, Any?>()
+      res["regions"] = RegionPrint.fromPixels(all, RegionPrint.W, RegionPrint.H).toDoubles().toList()
+      // the straightened card is sharper and square-on: small print (set line, stamps) reads better
+      val lines = readLines(recognizer, flat)
+      res["cardLines"] = lines
+      val latin = lines.sumOf { l -> (l["t"] as String).count { it.isLetter() && it.code < 0x250 } }
+      // little Latin text on a card we can see: try the Asian-language readers
+      val cjk = ArrayList<String>()
+      if (latin < 40) {
+        try { readLines(jaReader, flat).forEach { cjk.add(it["t"] as String) } } catch (_: Throwable) {}
+        val kana = cjk.joinToString("").count { it.code in 0x3040..0x30ff }
+        val han = cjk.joinToString("").count { it.code in 0x4e00..0x9fff }
+        if (kana < 3 && han < 6) {
+          try { readLines(koReader, flat).forEach { cjk.add(it["t"] as String) } } catch (_: Throwable) {}
+        } else if (kana < 3) {
+          try { readLines(zhReader, flat).forEach { cjk.add(it["t"] as String) } } catch (_: Throwable) {}
+        }
+      }
+      res["cjk"] = cjk
+      return res
+    } finally {
+      flat.recycle()
+    }
+  }
+
+  private val detailCache = ConcurrentHashMap<String, FloatArray>()
+
+  /** RegionPrint of a candidate printing's full-card image (downloaded once, then cached). */
+  private fun detailOfUrl(url: String): FloatArray? {
+    detailCache[url]?.let { return it }
+    val conn = URL(url).openConnection() as HttpURLConnection
+    conn.connectTimeout = 4000
+    conn.readTimeout = 6000
+    try {
+      val bytes = conn.inputStream.use { it.readBytes() }
+      val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+      val bmp = Bitmap.createScaledBitmap(src, RegionPrint.W, RegionPrint.H, true)
+      if (bmp != src) src.recycle()
+      try {
+        val p = IntArray(RegionPrint.W * RegionPrint.H)
+        bmp.getPixels(p, 0, RegionPrint.W, 0, 0, RegionPrint.W, RegionPrint.H)
+        val f = RegionPrint.fromPixels(p, RegionPrint.W, RegionPrint.H)
+        if (detailCache.size > 200) detailCache.clear()
+        detailCache[url] = f
+        return f
+      } finally {
+        bmp.recycle()
+      }
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  private fun detailDistances(sig: List<Double>, urls: List<String>): List<Double> {
+    val a = FloatArray(sig.size) { sig[it].toFloat() }
+    val jobs = urls.take(12).map { u -> pool.submit<Double> { try { RegionPrint.distance(a, detailOfUrl(u)) } catch (_: Throwable) { 9.0 } } }
+    return jobs.map { j -> try { j.get(10, TimeUnit.SECONDS) } catch (_: Throwable) { 9.0 } }
   }
 
   // ---------------------------------------------------------------- art

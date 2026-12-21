@@ -33,6 +33,11 @@ android {
   }
   dependencies {
     implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
+    // Japanese / Korean / Chinese text, for telling a card's language. Downloaded by Google
+    // Play services on install (see plugins/with-mlkit-ocr.js), so the APK stays small.
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition-japanese:16.0.1'
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition-korean:16.0.1'
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition-chinese:16.0.1'
     // Tasks.await(): only a floor, Gradle keeps whatever newer version ML Kit brings
     implementation 'com.google.android.gms:play-services-tasks:18.1.0'
     // the camera preview view lives in expo-camera, which ships CameraX 1.6.0

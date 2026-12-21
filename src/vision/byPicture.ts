@@ -10,6 +10,7 @@ import { riftcodexToCandidate } from '../games/riftbound';
 import { candidateToCard } from '../games/identify';
 import type { Game, PlacedLine } from '../games/types';
 import { idFor } from './pictureDb';
+import { mtgPromoScore } from '../scan/details';
 
 /**
  * Picture-first recognition (how ManaBox, Grimoria, CollX and Collectr work):
@@ -75,7 +76,7 @@ async function scryfallCards(ids: string[]): Promise<any[]> {
 
 /** Score a Magic printing inside a look-alike group by what the text says. */
 export function clueScore(c: any, clues: Clues | null, border: Border): number {
-  if (!clues) return 0;
+  if (!clues) return mtgPromoScore(c, []) - (c.oversized || c.digital ? 3 : 0);
   let s = 0;
   const num = String(c.collector_number ?? '');
   if (clues.set && String(c.set).toUpperCase() === clues.set) s += 6;
@@ -83,8 +84,10 @@ export function clueScore(c: any, clues: Clues | null, border: Border): number {
   if (clues.star && num.endsWith('★')) s += 4;
   if (!clues.star && num.endsWith('★')) s -= 2;
   if (clues.year) {
+    // the © year is the print year on old frames: exact is strong, a year off is weak
     const y = parseInt(String(c.released_at).slice(0, 4), 10);
-    if (y && Math.abs(y - clues.year) <= 1) s += 2;
+    if (y === clues.year) s += 3;
+    else if (y && Math.abs(y - clues.year) <= 1) s += 1;
   }
   if (border && c.border_color === border) s += 1;
   if (clues.title) {
@@ -93,8 +96,9 @@ export function clueScore(c: any, clues: Clues | null, border: Border): number {
     if (best < 0.45) s -= 4; // the text contradicts the picture
     if (c.flavor_name && nameMatch(clues.title, c.flavor_name) > 0.8) s += 3;
   }
-  // promos with the regular art: only when something on the card says so
-  if ((c.promo_types ?? []).length && !c.promo_types.includes('boosterfun') && !(clues.set && String(c.set).toUpperCase() === clues.set)) s -= 1;
+  // promos with the regular art: the marks decide (FNM / DCI / MAGIC watermark, stamps)
+  s += mtgPromoScore(c, clues.marks ?? []);
+  if (c.oversized || c.digital) s -= 3;
   return s;
 }
 
@@ -145,11 +149,11 @@ export async function identifyByPicture(hits: PictureHit[], clues: Clues | null,
   // a so-so picture that the printed name clearly contradicts: let the text pipeline decide
   if (!v.sure && game === 'mtg' && clues?.title && clues.title.length >= 5 && top.s <= -3) return null;
   // a clear winner: only one printing in the group, or the text singles one out
-  const decided = !second || top.s - second.s >= 2;
+  const decided = !second || top.s - second.s >= 1.5;
   const card: ScannedCard = { ...top.card };
   if (!decided) {
     // never over-value: take the cheapest of the tied printings, and ask
-    const tied = scored.filter((x) => top.s - x.s < 2);
+    const tied = scored.filter((x) => top.s - x.s < 1.5);
     const cheapest = tied.reduce((a, b) => ((a.card.priceUsd ?? 1e9) <= (b.card.priceUsd ?? 1e9) ? a : b));
     Object.assign(card, cheapest.card, { uid: card.uid });
     card.needsCheck = true;

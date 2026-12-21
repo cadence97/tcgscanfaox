@@ -24,6 +24,12 @@ export interface VisionResult {
   hash?: number[] | null;
   /** closest cards in the loaded picture databases, best first (when any are loaded) */
   matches?: { g: string; i: number; d: number }[] | null;
+  /** detail look only: close-up region prints (RegionPrint) of the straightened card */
+  regions?: number[] | null;
+  /** detail look only: text read from the straightened card, placed exactly (u, v 0..1) */
+  cardLines?: { t: string; u: number; v: number; rh: number }[] | null;
+  /** detail look only: text from the Japanese / Korean / Chinese readers, when they ran */
+  cjk?: string[] | null;
   ms: number;
   /** analyzeView only: false when the camera frame couldn't be copied */
   grabbed?: boolean;
@@ -34,6 +40,9 @@ const Native = requireOptionalNativeModule<{
   analyzeView(viewTag: number, finderW: number, finderH: number): Promise<VisionResult>;
   artDistance(sig: number[], urls: string[]): Promise<number[]>;
   loadIndex(game: string, path: string): Promise<number>;
+  analyzeViewDetail(viewTag: number, finderW: number, finderH: number): Promise<VisionResult>;
+  analyzeDetail(uri: string, finderW: number, finderH: number): Promise<VisionResult>;
+  detailDistance(sig: number[], urls: string[]): Promise<number[]>;
   indexCounts(): Record<string, number>;
   matchIndex(hash: number[], k: number): Promise<{ g: string; i: number; d: number }[]>;
   bootCheck(): string | null;
@@ -96,4 +105,21 @@ export function indexCounts(): Record<string, number> {
 export function matchIndex(hash: number[], k = 12): Promise<{ g: string; i: number; d: number }[]> {
   if (!Native?.matchIndex) return Promise.resolve([]);
   return Native.matchIndex(hash, k).catch(() => []);
+}
+
+/** Detail look from the live preview (see the module): sharper text, other scripts, close-ups. */
+export function analyzeViewDetail(viewTag: number, finderW: number, finderH: number): Promise<VisionResult> {
+  if (!Native?.analyzeViewDetail) return Promise.reject(new Error('analyzeViewDetail not available'));
+  return Native.analyzeViewDetail(viewTag, finderW, finderH);
+}
+
+export function analyzeDetail(uri: string, finderW: number, finderH: number): Promise<VisionResult> {
+  if (!Native?.analyzeDetail) return Promise.reject(new Error('analyzeDetail not available'));
+  return Native.analyzeDetail(uri, finderW, finderH);
+}
+
+/** Close-up distance from the camera card's region prints to each image (lower = closer, 9 = failed). */
+export function detailDistance(sig: number[], urls: string[]): Promise<number[]> {
+  if (!Native?.detailDistance) return Promise.resolve(urls.map(() => 9));
+  return Native.detailDistance(sig, urls).catch(() => urls.map(() => 9));
 }

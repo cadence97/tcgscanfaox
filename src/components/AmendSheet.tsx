@@ -70,10 +70,12 @@ export default function AmendSheet({ card, onClose, onSave, onDiscard }: { card:
     if (!draft) return;
     if (p.game && p.game !== 'mtg') {
       const f = draft.finish && p.finishes?.includes(draft.finish) ? draft.finish : p.finish;
-      setDraft(withPrice({ ...p, uid: draft.uid, finish: f, condition: draft.condition, scannedAt: draft.scannedAt, single: draft.single, needsCheck: false }));
+      setDraft(withPrice({ ...p, uid: draft.uid, finish: f, condition: draft.condition, scannedAt: draft.scannedAt, single: draft.single, needsCheck: false, lang: draft.lang, langFactor: draft.langFactor, marks: draft.marks }));
       return;
     }
-    setDraft(withPrice({ ...p, uid: draft.uid, foil: draft.foil, condition: draft.condition, scannedAt: draft.scannedAt }));
+    // a printing that only exists in one finish (★ foils, FNM promos) takes that finish
+    const foil = p.finishes?.length === 1 ? p.finishes[0] !== 'normal' : draft.foil;
+    setDraft(withPrice({ ...p, uid: draft.uid, foil, condition: draft.condition, scannedAt: draft.scannedAt, needsCheck: false, lang: draft.lang, langFactor: draft.langFactor, marks: draft.marks }));
   }
 
   if (!draft) return null;
@@ -131,8 +133,42 @@ export default function AmendSheet({ card, onClose, onSave, onDiscard }: { card:
           </View>
         )}
 
+        {card?.alternatives?.length ? (
+          <>
+            <Txt v="label" style={{ marginBottom: 8 }} color={t.accent}>
+              CLOSE MATCHES · THE SCANNER'S BEST GUESSES
+            </Txt>
+            <FlatList
+              horizontal
+              data={[card, ...card.alternatives]}
+              keyExtractor={(p) => `close-${p.id}`}
+              showsHorizontalScrollIndicator={false}
+              style={{ marginBottom: 14, flexGrow: 0 }}
+              contentContainerStyle={{ gap: 8 }}
+              renderItem={({ item, index }) => {
+                const on = item.id === draft.id;
+                return (
+                  <Pressable onPress={() => choosePrint({ ...item, alternatives: undefined })} style={{ width: 84, padding: 4, borderWidth: 1, borderRadius: 4, borderColor: on ? t.accent : t.line, backgroundColor: on ? alpha(t.accent, 0.12) : 'transparent' }}>
+                    <CardArt card={item} width={74} />
+                    <Txt v="label" style={{ marginTop: 4, fontSize: 9 }} color={on ? t.ink : t.faded}>
+                      {index === 0 ? 'SCANNED · ' : ''}
+                      {item.setCode} #{item.collectorNumber}
+                    </Txt>
+                    <Txt v="small" numberOfLines={2} style={{ fontSize: 9 }} color={t.accent}>
+                      {[item.variant, item.watermark ? `${item.watermark.toUpperCase()} watermark` : null, item.year].filter(Boolean).join(' · ')}
+                    </Txt>
+                    <Txt v="small" color={t.value}>
+                      {money(item.priceUsd ?? item.priceNonfoil ?? item.priceFoil)}
+                    </Txt>
+                  </Pressable>
+                );
+              }}
+            />
+          </>
+        ) : null}
+
         <Txt v="label" style={{ marginBottom: 8 }}>
-          PRINTING / SET {loading ? '' : `(${prints.length})`}
+          ALL PRINTINGS {loading ? '' : `(${prints.length})`}
         </Txt>
         {loading ? (
           <ActivityIndicator color={t.accent} style={{ marginVertical: 14 }} />

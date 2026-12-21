@@ -1,7 +1,7 @@
 import { CameraView } from 'expo-camera';
 import { File } from 'expo-file-system';
 import { findNodeHandle } from 'react-native';
-import { analyze, analyzeView, visionAvailable, VisionResult } from '../../modules/scan-vision';
+import { analyze, analyzeDetail, analyzeView, analyzeViewDetail, visionAvailable, VisionResult } from '../../modules/scan-vision';
 import { Border } from './match';
 import type { PlacedLine } from '../games/types';
 import { borderFrom, Quad, quadSize, readRegions, Rect, rectQuad, textFits } from './layout';
@@ -33,6 +33,10 @@ export interface Look {
   placed: PlacedLine[];
   /** closest cards in the picture database (all games), best first */
   picture: { g: string; i: number; d: number }[] | null;
+  /** detail look only (see detailLook) */
+  cardLines?: PlacedLine[];
+  regions?: number[] | null;
+  cjk?: string[];
   /** some text was seen at all */
   anyText: boolean;
   /** a card was found but it's small in the frame */
@@ -57,6 +61,9 @@ function toLook(r: VisionResult, guide: Rect, t0: number): Look {
     shine: quad ? r.shine ?? null : null,
     placed: regions.placed,
     picture: quad ? r.matches ?? null : null,
+    cardLines: r.cardLines ?? undefined,
+    regions: r.regions ?? null,
+    cjk: r.cjk ?? undefined,
     anyText: r.lines.some((l) => /[A-Za-z]{3}/.test(l.t)),
     far: !!quad && quadSize(quad).w < guide.w * 0.5,
     ms: Date.now() - t0,
@@ -100,6 +107,39 @@ export async function look(cam: CameraView, finder: { w: number; h: number }, gu
     return null;
   } finally {
     // a photo a second adds up fast: delete each one straight away
+    try {
+      new File(photo.uri).delete();
+    } catch {}
+  }
+}
+
+/**
+ * Detail look: one sharper pass for the card already in view. Text is read from the
+ * straightened card (exact positions, small print readable), Asian-language text is read
+ * when there's little Latin text, and close-up region prints come back for ranking
+ * look-alike printings. Live preview first, a photo if the preview can't be copied.
+ */
+export async function detailLook(cam: CameraView, finder: { w: number; h: number }, guide: Rect): Promise<Look | null> {
+  const t0 = Date.now();
+  const tag = findNodeHandle(cam as any);
+  if (tag && previewWorks) {
+    try {
+      const r = await analyzeViewDetail(tag, finder.w, finder.h);
+      if (r.grabbed !== false) return toLook(r, guide, t0);
+    } catch {}
+  }
+  let photo;
+  try {
+    photo = await cam.takePictureAsync({ quality: 0.7, shutterSound: false, exif: false });
+  } catch {
+    return null;
+  }
+  if (!photo?.uri) return null;
+  try {
+    return toLook(await analyzeDetail(photo.uri, finder.w, finder.h), guide, t0);
+  } catch {
+    return null;
+  } finally {
     try {
       new File(photo.uri).delete();
     } catch {}

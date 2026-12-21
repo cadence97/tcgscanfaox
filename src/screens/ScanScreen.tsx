@@ -32,6 +32,8 @@ import { Corner, Rune, Sparkle } from '../components/Runes';
 import { Btn, Input, Panel, Sheet, Txt } from '../components/ui';
 import { langName } from '../services/langs';
 import { GAMES } from '../games/types';
+import { LANG_NAME, Lang } from '../scan/details';
+import { cardTags } from '../vision/tags';
 
 const { width: SW } = Dimensions.get('window');
 const MAX_CARD_W = Math.min(SW * 0.42, 210);
@@ -163,11 +165,15 @@ export default function ScanScreen({ goPro, active }: { goPro: () => void; activ
     card: cardRect,
     enabled: cameraMode && camReady && active && settings.autoScan && !adOpen && !saveOpen && !amend && !bulkOpen && !questOpen && !pileOpen,
     onCard: (c) => commit(c, false),
+    // a later, better reading of a card already added: printing, language, promo, foil
     onRefine: (uid, better) => {
       const cur = useStore.getState().session.find((x) => x.uid === uid);
-      if (!cur || cur.id === better.id) return;
-      useStore.getState().updateScan(uid, { ...better, foil: cur.foil, condition: cur.condition });
-      showToast(`Printing matched by its art: ${better.setName}`);
+      if (!cur) return;
+      const keepFinish = cur.finishLocked ? { foil: cur.foil, finish: cur.finish, finishLocked: true } : {};
+      useStore.getState().refineScan(uid, { ...better, condition: cur.condition, ...keepFinish });
+      if (cur.id !== better.id) showToast(`Printing: ${better.setName}${better.variant ? ` · ${better.variant}` : ''}`);
+      else if ((cur.lang ?? 'en') !== (better.lang ?? 'en')) showToast(`Language: ${LANG_NAME[(better.lang ?? 'en') as Lang] ?? better.lang}`);
+      else if (!cur.finishLocked && cur.foil !== better.foil) showToast(better.foil ? 'Foil detected' : 'Not foil');
     },
   });
 
@@ -364,7 +370,21 @@ export default function ScanScreen({ goPro, active }: { goPro: () => void; activ
               </Txt>
               <Txt v="small" numberOfLines={1} color={lastTier === 'bulk' ? '#ccc' : TIER_META[lastTier].color} style={{ fontSize: 11 }}>
                 {last.setCode} · {last.priceUsd == null ? '—' : money(last.priceUsd)}
+                {last.langFactor && last.langFactor !== 1 ? ' est.' : ''}
               </Txt>
+              {/* the details it read: language, promo marks, finish */}
+              {cardTags(last).length ? (
+                <Txt v="small" numberOfLines={1} color="#ddd" style={{ fontSize: 10, maxWidth: 96, textAlign: 'center' }}>
+                  {cardTags(last).join(' · ')}
+                </Txt>
+              ) : null}
+              {last.needsCheck && last.alternatives?.length ? (
+                <Pressable onPress={() => setAmend(last)} hitSlop={8} style={{ marginTop: 3, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 3, backgroundColor: t.accent }}>
+                  <Txt v="bodyBold" color="#000" style={{ fontSize: 10 }}>
+                    {`Check · ${last.alternatives.length + 1} close`}
+                  </Txt>
+                </Pressable>
+              ) : null}
             </>
           ) : (
             <Txt v="small" color="#bbb" style={{ textAlign: 'center', fontSize: 11 }}>

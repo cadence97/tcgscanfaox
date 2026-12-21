@@ -161,7 +161,7 @@ export async function printingsFor(card: ScannedCard): Promise<ScannedCard[]> {
   let list: Candidate[] = [];
   if (g === 'onepiece') list = await onePieceCandidates({ code: card.collectorNumber, rarity: null, name: card.name });
   else if (g === 'riftbound') list = await riftboundCandidates({ set: card.setCode, number: card.collectorNumber, total: null, name: card.name });
-  else list = await pokemonCandidates({ name: card.name, number: card.collectorNumber.toUpperCase().replace(/^([A-Z]*)0+(?=\d)/, '$1'), total: null, hp: null, regulation: null, year: null, wotc: false, firstEdition: false });
+  else list = await pokemonCandidates({ name: card.name, number: card.collectorNumber.toUpperCase().replace(/^([A-Z]*)0+(?=\d)/, '$1'), total: null, hp: null, regulation: null, year: null, wotc: false, firstEdition: false, promo: null });
   const out: ScannedCard[] = [];
   for (const c of list.slice(0, 24)) out.push(await switchPrinting(g, card, c));
   return out;

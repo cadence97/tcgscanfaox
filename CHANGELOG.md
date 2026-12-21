@@ -1,5 +1,13 @@
 # TCGScanFaox changelog
 
+## 1.1.0 (beta)
+- **Promos.** The scanner now reads promo marks and matches them against each printing: FNM, DCI and the "MAGIC" watermark in the text box, prerelease date stamps, Judge / Game Day / WPN / League / Buy-a-Box / Store Championship stamps, Pokémon black star codes (SWSH050, SVP 053), Staff / Pokémon Center / Championship / Winner stamps. Promos used to always lose to the regular printing; now the mark decides. Fixed: FNM Desert (Friday Night Magic 2008) and the 10th Edition promo Faerie Conclave with "MAGIC" across the text box.
+- **Language.** Read from the footer (SET • DE), from the words on the card (German, French, Italian, Spanish, Portuguese for Magic and Pokémon), or from Japanese / Chinese / Korean text with three extra readers. Magic cards switch to the printing in that language; prices use the language's own price when there is one, otherwise the English price × a factor you set in Profile → Language prices ("est." on the card). Language is in the CSV export.
+- **Detail look.** After the fast first answer, one sharper look at the card while you still hold it: text read from the straightened card, the extra language readers, and close-ups of the title bar, lower art, text box and footer compared with each close match. On near-identical printings the close-ups pick the right one 87% of the time (69% before). The card is corrected on the spot if needed.
+- **Close matches.** When it isn't sure, the card shows "Check · N close" and Fix this scan opens on the scanner's best guesses first.
+- An exact © year now counts for more on old-frame cards (FNM 2008 vs From the Vault 2012).
+- Fixed: the foil detector's result (and other later corrections) were never saved to the card.
+
 ## 1.0.0 (beta)
 First release of TCGScanFaox, FaoxTCG's card scanner.
 - Four games: Magic: The Gathering, Pokémon, One Piece and Riftbound. The game is detected from the card itself, or pin one in Profile → Scanning → Game.

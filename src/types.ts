@@ -50,6 +50,10 @@ export interface ScannedCard {
   // ---- TCGScanFaox 2: every game
   /** which game; missing means Magic (cards saved before 2.0) */
   game?: Game;
+  /** Magic: Scryfall's watermark ("fnm", "dci", "mtg"…), promo types and set type, for promo matching */
+  watermark?: string;
+  promoTypes?: string[];
+  setType?: string;
   /** the name printed on Universes Beyond / Secret Lair cards ("Benedikta Harman") */
   flavorName?: string;
   /** the game's own rarity as printed ("SEC", "Special illustration rare", "Epic") */
@@ -71,6 +75,12 @@ export interface ScannedCard {
   finishConfidence?: number;
   /** the user set the finish by hand: the detector leaves it alone */
   finishLocked?: boolean;
+  /** price multiplier for the card's language (1 = priced in its own language or English) */
+  langFactor?: number;
+  /** promo marks the scanner saw (fnm, dci, mtg-watermark, prerelease, stamps…) */
+  marks?: string[];
+  /** when the scanner wasn't sure: the next-closest printings, best first (max 5) */
+  alternatives?: ScannedCard[];
 }
 
 export interface Collection {

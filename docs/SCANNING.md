@@ -1,4 +1,4 @@
-# How TCGScanFaox recognises cards (2.2)
+# How TCGScanFaox recognises cards (1.1)
 
 ## The approach (same idea as ManaBox, Grimoria, CollX, Collectr)
 
@@ -12,9 +12,16 @@
    name/flavor name pick the exact printing.
 4. **Never guess high.** If nothing settles it, the cheapest printing of the group is used
    and the card is flagged *check*; "Fix this scan" shows every printing.
-5. **Finish from the shine.** A small tilt lets the foil detector tell normal / foil / holo /
+5. **Detail look.** While the card is still held, one sharper pass: text read from the
+   straightened card, Japanese / Chinese / Korean readers when there's little Latin text,
+   and close-up prints of the title bar, lower art (stamps), text box (watermarks) and
+   footer compared with each close match. Promo marks (FNM / DCI / "MAGIC" watermarks,
+   prerelease dates, Judge / Game Day / Staff / Winner stamps, black star codes), the sharp
+   footer and the close-ups re-rank the close matches; language picks the printing and price.
+   Close-ups alone, on 90 groups of near-identical One Piece printings: 87% right (69% before).
+6. **Finish from the shine.** A small tilt lets the foil detector tell normal / foil / holo /
    reverse holo. Your manual choice always wins.
-6. **Text-only fallback.** No database yet (first launch, offline) or a weak picture match:
+7. **Text-only fallback.** No database yet (first launch, offline) or a weak picture match:
    the 2.0 text pipeline (name + collector number) is used.
 
 Benchmark (tools/bench-decision.ts): 600 simulated phone photos (tilt, glare, colour cast,
