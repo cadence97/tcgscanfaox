@@ -1,0 +1,88 @@
+# Builds an installable TCGScanFaox APK on GitHub's free runners (they come with Java + the Android SDK).
+# Run it from the Actions tab ("Run workflow"), or push a tag like v1.0.0.
+# The APK is attached to a GitHub Release, so you can open the release page on your phone and tap it.
+name: android apk
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['README.md', 'PRIVACY.md', 'store/**', 'server/**', '.github/workflows/prices.yml']
+permissions:
+  contents: write
+jobs:
+  apk:
+    if: "!contains(github.event.head_commit.message, '[diag]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Card recognition tests
+        run: npx --yes tsx tools/test-parse.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-match.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-layout.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-names.ts
+      - run: npx expo prebuild --platform android --no-install --clean
+      - name: Use the upload key (when the repo has one)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # the commit message [release] makes a public release
+          IS_RELEASE: ${{ contains(github.event.head_commit.message, '[release]') && '1' || '' }}
+        run: |
+          VER=$(node -p "require('./app.json').expo.version")
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            {
+              echo "TCGSCAN_KEYSTORE=$RUNNER_TEMP/upload.jks"
+              echo "TCGSCAN_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "TCGSCAN_KEY_ALIAS=${KS_ALIAS:-upload}"
+              echo "TCGSCAN_KEY_PASSWORD=$KEY_PASS"
+              echo "SIGNED=1"
+            } >> "$GITHUB_ENV"
+            echo "Signing with the TCGScanFaox upload key"
+          else
+            echo "SIGNED=" >> "$GITHUB_ENV"
+            echo "::notice title=Debug key::No upload key in repo secrets, so this build is signed with the standard debug key (fine for GitHub installs; Play Store builds need the upload key)."
+          fi
+          # a commit that says [release] becomes the public download; anything else is a test build
+          if [ -n "$IS_RELEASE" ]; then
+            { echo "OUT_NAME=TCGScanFaox-$VER"; echo "RELEASE=1"; echo "TAG=v$VER"; echo "TITLE=TCGScanFaox $VER"; } >> "$GITHUB_ENV"
+          else
+            { echo "OUT_NAME=TCGScanFaox-$VER-test${{ github.run_number }}"; echo "TAG=build-${{ github.run_number }}"; echo "TITLE=TCGScanFaox test build ${{ github.run_number }}"; } >> "$GITHUB_ENV"
+          fi
+      - name: Build (APK for phones, plus an AAB for Google Play when signed)
+        working-directory: android
+        run: |
+          set -o pipefail
+          TASKS="assembleRelease"; [ -n "$SIGNED" ] && TASKS="assembleRelease bundleRelease"
+          ./gradlew $TASKS --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a 2>&1 | tee ../gradle.log || {
+            # surface the real error as a public annotation (logs need a login; annotations don't)
+            msg=$( (grep -E "^e: |^ERROR|error: " ../gradle.log | head -25; grep -A25 "What went wrong" ../gradle.log | head -40) | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+            echo "::error title=Gradle build failed::$msg"
+            exit 1
+          }
+      - name: Name the outputs
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "$OUT_NAME.apk"
+          if [ -n "$SIGNED" ]; then
+            # the Play bundle carries every CPU type; Play picks the right one per phone
+            cp android/app/build/outputs/bundle/release/app-release.aab "$OUT_NAME.aab"
+          fi
+          rm -f "$RUNNER_TEMP/upload.jks"
+      - uses: actions/upload-artifact@v4
+        with: { name: TCGScanFaox-build, path: 'TCGScanFaox-*' }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TITLE }}
+          prerelease: ${{ env.RELEASE != '1' }}
+          make_latest: ${{ env.RELEASE == '1' && 'true' || 'false' }}
+          body: "${{ env.RELEASE == '1' && 'Download the .apk below on your Android phone and open it to install (allow installs from your browser if asked). Already have an older TCGScanFaox? Install over it and your collection stays.' || 'Test build: for testing only.' }}"
+          files: |
+            TCGScanFaox-*.apk
+            TCGScanFaox-*.aab

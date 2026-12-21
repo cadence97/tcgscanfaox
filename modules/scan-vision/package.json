@@ -1,0 +1,8 @@
+{
+  "name": "scan-vision",
+  "version": "1.0.0",
+  "description": "On-device card finding and text reading for TCGScanFaox (ML Kit + a small edge finder).",
+  "main": "index.ts",
+  "private": true,
+  "license": "UNLICENSED"
+}

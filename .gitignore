@@ -1,0 +1,11 @@
+node_modules/
+server/node_modules/
+.expo/
+dist/
+web-build/
+/android/
+/ios/
+prices-out/
+*.apk
+*.aab
+.env*

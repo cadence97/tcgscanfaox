@@ -1,0 +1,37 @@
+# Daily price feed for TCGScanFaox (Card Kingdom retail/buylist, Cardsphere, Mana Pool).
+# Setup once: repo Settings → Pages → Source: "GitHub Actions". Then your feed URL is
+#   https://<your-github-name>.github.io/<this-repo>/
+name: price feed
+on:
+  # Manual for now so it doesn't fail before Pages is switched on.
+  # Once Pages is set up, uncomment the schedule to refresh daily.
+  # schedule:
+  #   - cron: '17 9 * * *'   # daily, after MTGJSON's nightly build
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --prefix server
+      - run: node server/build-prices.mjs prices-out
+      # Pokémon, One Piece, Riftbound (TCGplayer via TCGCSV) + USD→NZD rate
+      - run: node server/build-tcg-prices.mjs prices-out
+      # Picture database for recognising cards by their picture (all four games).
+      # Reuses last build's fingerprints from the live site, so only new cards are downloaded.
+      # The very first run fetches ~130k small images and can take an hour or two.
+      - run: npx -y tsx server/build-image-index.ts prices-out
+        timeout-minutes: 300
+        env:
+          PREV_INDEX_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: prices-out }
+      - id: deploy
+        uses: actions/deploy-pages@v4

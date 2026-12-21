@@ -1,0 +1,14 @@
+{
+  "name": "tcgscanfaox-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prices": "node build-prices.mjs ../prices-out",
+    "deploy:oracle": "wrangler deploy",
+    "images": "npx tsx build-image-index.ts ../prices-out"
+  },
+  "dependencies": {
+    "sharp": "^0.34.5",
+    "stream-json": "^1.9.1"
+  }
+}
