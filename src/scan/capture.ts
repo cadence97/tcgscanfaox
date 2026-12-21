@@ -4,6 +4,7 @@ import { findNodeHandle } from 'react-native';
 import { analyze, analyzeDetail, analyzeView, analyzeViewDetail, visionAvailable, VisionResult } from '../../modules/scan-vision';
 import { Border } from './match';
 import type { PlacedLine } from '../games/types';
+import type { FrameQualityReading } from './quality';
 import { borderFrom, Quad, quadSize, readRegions, Rect, rectQuad, textFits } from './layout';
 
 /**
@@ -33,6 +34,8 @@ export interface Look {
   placed: PlacedLine[];
   /** closest cards in the picture database (all games), best first */
   picture: { g: string; i: number; d: number }[] | null;
+  /** how usable the card in this frame is (see quality.ts) */
+  quality: FrameQualityReading | null;
   /** detail look only (see detailLook) */
   cardLines?: PlacedLine[];
   regions?: number[] | null;
@@ -61,6 +64,7 @@ function toLook(r: VisionResult, guide: Rect, t0: number): Look {
     shine: quad ? r.shine ?? null : null,
     placed: regions.placed,
     picture: quad ? r.matches ?? null : null,
+    quality: quad && r.quality?.length === 3 ? { sharp: r.quality[0], glare: r.quality[1], dark: r.quality[2] } : null,
     cardLines: r.cardLines ?? undefined,
     regions: r.regions ?? null,
     cjk: r.cjk ?? undefined,

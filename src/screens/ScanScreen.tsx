@@ -242,6 +242,10 @@ export default function ScanScreen({ goPro, active }: { goPro: () => void; activ
         : 'Starting the camera…'
       : engine.hint === 'closer'
       ? 'Move closer so the card fills the frame'
+      : engine.hint === 'glare'
+      ? 'Glare on the card: tilt it away from the light'
+      : engine.hint === 'dark'
+      ? 'Too dark: a bit more light please'
       : engine.hint === 'tilt' && (ph === 'hold' || ph === 'matched')
       ? 'Tilt it a little so I can check the foil'
       : engine.hint === 'tilt'

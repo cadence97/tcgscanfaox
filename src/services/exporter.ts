@@ -66,3 +66,11 @@ export async function shareText(title: string, text: string) {
   }
   await Share.share({ title, message: text });
 }
+
+/** The scan log as CSV (Profile → Scan log). tools/eval-scanlog.ts reads this. */
+export function scanLogCSV(log: import('../types').ScanLogEntry[]) {
+  const cols = ['at', 'game', 'how', 'name', 'set', 'number', 'variant', 'lang', 'marks', 'foil', 'needsCheck', 'close', 'd', 'ms', 'sharp', 'glare', 'refinedTo', 'correctedTo', 'correctedName', 'correctedLang', 'correctedFoil', 'id'] as const;
+  const cell = (v: unknown) => (v == null ? '' : `"${String(v).replace(/"/g, '""')}"`);
+  const rows = log.map((e) => cols.map((c) => (c === 'at' ? cell(new Date(e.at).toISOString()) : c === 'd' || c === 'glare' ? cell(e[c] == null ? null : (e[c] as number).toFixed(3)) : c === 'sharp' ? cell(e.sharp == null ? null : Math.round(e.sharp)) : cell((e as any)[c]))).join(','));
+  return [cols.join(','), ...rows].join('\n');
+}

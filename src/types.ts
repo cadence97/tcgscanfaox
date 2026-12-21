@@ -79,6 +79,8 @@ export interface ScannedCard {
   langFactor?: number;
   /** promo marks the scanner saw (fnm, dci, mtg-watermark, prerelease, stamps…) */
   marks?: string[];
+  /** how the scanner found it (for the scan log; dropped when filed) */
+  scanMeta?: { how: 'picture' | 'text' | 'code'; d?: number; ms?: number; sharp?: number; glare?: number };
   /** when the scanner wasn't sure: the next-closest printings, best first (max 5) */
   alternatives?: ScannedCard[];
 }
@@ -133,4 +135,36 @@ export interface SetInfo {
   code: string;
   name: string;
   count: number; // printed cards in the set
+}
+
+/**
+ * One line of the scan log: what the scanner decided and whether you changed it later.
+ * Exported from Profile as CSV; tools/eval-scanlog.ts turns it into accuracy / speed numbers.
+ */
+export interface ScanLogEntry {
+  uid: string;
+  at: number;
+  game: string;
+  how: string;
+  id: string;
+  name: string;
+  set: string;
+  number: string;
+  variant?: string;
+  lang?: string;
+  marks?: string;
+  foil: boolean;
+  needsCheck: boolean;
+  close: number;
+  d?: number;
+  ms?: number;
+  sharp?: number;
+  glare?: number;
+  /** the scanner's own detail look changed it to this */
+  refinedTo?: string;
+  /** you changed it to this (printing id), or its language / finish */
+  correctedTo?: string;
+  correctedName?: string;
+  correctedLang?: string;
+  correctedFoil?: boolean;
 }

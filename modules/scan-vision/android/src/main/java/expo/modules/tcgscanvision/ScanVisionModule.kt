@@ -286,6 +286,7 @@ class ScanVisionModule : Module() {
     var whole: List<Double>? = null
     var shine: List<Double>? = null
     var hash: List<Double>? = null
+    var quality: List<Double>? = null
     var matches: List<Map<String, Any>>? = null
     if (quad != null) {
       var r = 0L; var g = 0L; var b = 0L; var n = 0
@@ -310,6 +311,7 @@ class ScanVisionModule : Module() {
           shine = prints[2].map { it.toDouble() }
           val h = prints[3].map { it.toDouble() }
           hash = h
+          quality = prints[5].toList()
           // recognise by picture right here, so it costs no extra round trip
           if (indexes.isNotEmpty()) matches = matchWithSecondLook(prints[4], h.toDoubleArray())
         }
@@ -358,6 +360,7 @@ class ScanVisionModule : Module() {
     out["shine"] = shine
     out["hash"] = hash
     out["matches"] = matches
+    out["quality"] = quality
     if (detail && quad != null) {
       try {
         out.putAll(detailLook(vis, quad, vw.toDouble() / sw))
@@ -508,7 +511,9 @@ class ScanVisionModule : Module() {
         ShinePrint.fromPixels(all, cw, ch).toDoubles(),
         CardHash.fromPixels(all, cw, ch),
         // the straightened pixels themselves, for second looks (packed ints as doubles)
-        DoubleArray(all.size) { all[it].toDouble() }
+        DoubleArray(all.size) { all[it].toDouble() },
+        // sharpness / glare / darkness of the card itself
+        FrameQuality.measure(all, cw, ch)
       )
     } finally {
       flat.recycle()

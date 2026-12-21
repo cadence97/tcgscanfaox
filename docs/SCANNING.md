@@ -1,4 +1,4 @@
-# How TCGScanFaox recognises cards (1.1)
+# How TCGScanFaox recognises cards (1.2)
 
 ## The approach (same idea as ManaBox, Grimoria, CollX, Collectr)
 
@@ -21,7 +21,12 @@
    Close-ups alone, on 90 groups of near-identical One Piece printings: 87% right (69% before).
 6. **Finish from the shine.** A small tilt lets the foil detector tell normal / foil / holo /
    reverse holo. Your manual choice always wins.
-7. **Text-only fallback.** No database yet (first launch, offline) or a weak picture match:
+7. **Frame quality.** Glare, sharpness and darkness are measured on the straightened card
+   every frame (FrameQuality.java; thresholds in src/scan/quality.ts from tools/bench-quality.ts).
+   Glary frames are skipped with a prompt; the detail look waits for a sharp one.
+8. **Scan log.** Real-world accuracy: Profile → Scan log → Export CSV, then
+   `npx tsx tools/eval-scanlog.ts scanlog.csv`.
+9. **Text-only fallback.** No database yet (first launch, offline) or a weak picture match:
    the 2.0 text pipeline (name + collector number) is used.
 
 Benchmark (tools/bench-decision.ts): 600 simulated phone photos (tilt, glare, colour cast,

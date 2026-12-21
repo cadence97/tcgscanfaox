@@ -3,7 +3,7 @@ import { PRO_FOR_SALE } from './config/pro';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ScannedCard, Collection, Deck, DeckFormat, ChatMsg, Condition, ConfettiKind, PriceAlert, SetInfo } from './types';
+import { ScanLogEntry, ScannedCard, Collection, Deck, DeckFormat, ChatMsg, Condition, ConfettiKind, PriceAlert, SetInfo } from './types';
 import { dayKey, yesterdayKey, questsFor, streakMult, QuestStat } from './services/quests';
 import type { ThemeId } from './theme';
 import type { Game } from './games/types';
@@ -85,6 +85,9 @@ export interface Settings {
 interface State {
   settings: Settings;
   session: ScannedCard[];
+  /** what the scanner decided for each scan, and your corrections (newest first, max 1000) */
+  scanLog: ScanLogEntry[];
+  clearScanLog: () => void;
   sessionStarted: number;
   freeUsed: number;
   unlimitedUntil: number;
@@ -149,6 +152,7 @@ interface State {
 const zeroCounts = (): Record<QuestStat, number> => ({ scans: 0, drops: 0, foils: 0, files: 0, fixes: 0, value: 0 });
 
 const initial = {
+  scanLog: [] as ScanLogEntry[],
   settings: {
     bulkPaid: 20,
     bulkCount: 1000,
@@ -221,7 +225,12 @@ export const useStore = create<State>()(
         const s = get();
         const inUnlimited = Date.now() < s.unlimitedUntil;
         const best = !s.bestDrop || (c.priceUsd ?? 0) > (s.bestDrop.priceUsd ?? 0) ? c : s.bestDrop;
+        const meta = c.scanMeta;
+        const entry: ScanLogEntry | null = meta
+          ? { uid: c.uid, at: Date.now(), game: c.game ?? 'mtg', how: meta.how, id: c.id, name: c.name, set: c.setCode, number: c.collectorNumber, variant: c.variant, lang: c.lang, marks: (c.marks ?? []).join(' '), foil: c.foil, needsCheck: !!c.needsCheck, close: c.alternatives?.length ?? 0, d: meta.d, ms: meta.ms, sharp: meta.sharp, glare: meta.glare }
+          : null;
         set({
+          scanLog: entry ? [entry, ...s.scanLog].slice(0, 1000) : s.scanLog,
           session: [c, ...s.session],
           freeUsed: s.settings.premium || inUnlimited ? s.freeUsed : s.freeUsed + 1,
           xp: s.xp + xp,
@@ -239,10 +248,32 @@ export const useStore = create<State>()(
       // Magic: foil on/off. Other games: step through the finishes the printing exists in
       toggleFoil: (u) => set({ session: get().session.map((c) => (c.uid !== u ? c : withPrice(nextFinish(c)))) }),
       updateScan: (u, next) => {
+        // your fix: note what changed against what the scanner said (for the scan log)
+        const before = get().session.find((c) => c.uid === u);
+        if (before) {
+          set({
+            scanLog: get().scanLog.map((e) =>
+              e.uid !== u
+                ? e
+                : {
+                    ...e,
+                    correctedTo: next.id !== before.id ? next.id : e.correctedTo,
+                    correctedName: next.id !== before.id ? `${next.name} (${next.setCode} ${next.collectorNumber})` : e.correctedName,
+                    correctedLang: (next.lang ?? 'en') !== (before.lang ?? 'en') ? next.lang ?? 'en' : e.correctedLang,
+                    correctedFoil: next.foil !== before.foil ? next.foil : e.correctedFoil,
+                  }
+            ),
+          });
+        }
         set({ session: get().session.map((c) => (c.uid !== u ? c : withPrice({ ...next, uid: c.uid, scannedAt: c.scannedAt }))) });
         get().bump('fixes');
       },
-      refineScan: (u, next) => set({ session: get().session.map((c) => (c.uid !== u ? c : withPrice({ ...next, uid: c.uid, scannedAt: c.scannedAt }))) }),
+      refineScan: (u, next) =>
+        set({
+          session: get().session.map((c) => (c.uid !== u ? c : withPrice({ ...next, uid: c.uid, scannedAt: c.scannedAt }))),
+          scanLog: get().scanLog.map((e) => (e.uid !== u ? e : { ...e, refinedTo: next.id !== e.id ? next.id : e.refinedTo, lang: next.lang ?? e.lang, foil: next.foil, needsCheck: !!next.needsCheck, marks: (next.marks ?? []).join(' ') || e.marks })),
+        }),
+      clearScanLog: () => set({ scanLog: [] }),
       removeScan: (u) => set({ session: get().session.filter((c) => c.uid !== u) }),
       clearSession: () => set({ session: [], sessionStarted: Date.now() }),
 
@@ -264,7 +295,7 @@ export const useStore = create<State>()(
         set({
           collections: get().collections.map((col) =>
             ids.includes(col.id)
-              ? { ...col, cards: [...cards.map((c) => ({ ...c, alternatives: undefined, uid: uid(), watchBase: c.priceUsd })), ...col.cards] }
+              ? { ...col, cards: [...cards.map((c) => ({ ...c, alternatives: undefined, scanMeta: undefined, uid: uid(), watchBase: c.priceUsd })), ...col.cards] }
               : col
           ),
         });

@@ -1,5 +1,11 @@
 # TCGScanFaox changelog
 
+## 1.2.0 (beta)
+- **Glare gate.** Each frame's card is measured for blown-out glare, sharpness and darkness. Above 20% glare, recognition collapses (tested: 40% recognised, vs 100% under 12%), so those frames are skipped and the scanner says "Glare on the card: tilt it away from the light". Too dark: "a bit more light please".
+- **Sharp frame for the detail look.** Blur barely affects picture recognition (98–99% even very blurry) but small print needs focus, so the detail look waits for a sharp, glare-free frame (up to 6 frames).
+- **Scan log.** Every scan records what was picked, how (picture / text / printed code), how sure, frame quality, time to recognise, and whether you corrected it. Profile → Scan log shows accuracy and speed and exports CSV; `tools/eval-scanlog.ts` breaks it down by game and method and lists every correction, for tuning on real cards.
+- Tested and not added: matching on the artwork alone. On translated cards the whole-card match already found the right card 100% of the time, and art-only was worse with sleeves (80% vs 89%).
+
 ## 1.1.0 (beta)
 - **Promos.** The scanner now reads promo marks and matches them against each printing: FNM, DCI and the "MAGIC" watermark in the text box, prerelease date stamps, Judge / Game Day / WPN / League / Buy-a-Box / Store Championship stamps, Pokémon black star codes (SWSH050, SVP 053), Staff / Pokémon Center / Championship / Winner stamps. Promos used to always lose to the regular printing; now the mark decides. Fixed: FNM Desert (Friday Night Magic 2008) and the 10th Edition promo Faerie Conclave with "MAGIC" across the text box.
 - **Language.** Read from the footer (SET • DE), from the words on the card (German, French, Italian, Spanish, Portuguese for Magic and Pokémon), or from Japanese / Chinese / Korean text with three extra readers. Magic cards switch to the printing in that language; prices use the language's own price when there is one, otherwise the English price × a factor you set in Profile → Language prices ("est." on the card). Language is in the CSV export.

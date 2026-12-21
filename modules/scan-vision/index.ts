@@ -24,6 +24,8 @@ export interface VisionResult {
   hash?: number[] | null;
   /** closest cards in the loaded picture databases, best first (when any are loaded) */
   matches?: { g: string; i: number; d: number }[] | null;
+  /** [sharpness, glare share, mean brightness] of the straightened card (FrameQuality.java) */
+  quality?: number[] | null;
   /** detail look only: close-up region prints (RegionPrint) of the straightened card */
   regions?: number[] | null;
   /** detail look only: text read from the straightened card, placed exactly (u, v 0..1) */

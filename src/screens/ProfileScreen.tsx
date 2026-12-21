@@ -1,4 +1,5 @@
 import { GAMES } from '../games/types';
+import { scanLogCSV, shareText } from '../services/exporter';
 import { LANG_NAME } from '../scan/details';
 import { DEFAULT_LANG_FACTORS } from '../services/language';
 import { ADS_ENABLED } from '../config/ads';
@@ -240,6 +241,32 @@ export default function ProfileScreen() {
                   </Pressable>
                 );
               })}
+            </View>
+          </Panel>
+
+          {/* scan log: real-world accuracy */}
+          <Txt v="label" style={{ marginTop: 8 }}>
+            SCAN LOG
+          </Txt>
+          <Panel>
+            <Txt v="small" style={{ marginBottom: 8 }}>
+              {(() => {
+                const log = st.scanLog;
+                if (!log.length) return 'Every scan is logged here with what the scanner picked and whether you fixed it. Scan some cards to see how accurate it is.';
+                const fixed = log.filter((e) => e.correctedTo || e.correctedLang).length;
+                const checks = log.filter((e) => e.needsCheck).length;
+                const ms = log.map((e) => e.ms ?? 0).filter(Boolean).sort((a, b) => a - b);
+                const p50 = ms.length ? ms[ms.length >> 1] : 0;
+                return `${log.length} scans · ${(100 - (100 * fixed) / log.length).toFixed(0)}% kept as scanned · ${checks} flagged to check · typical ${(p50 / 1000).toFixed(1)} s to recognise`;
+              })()}
+            </Txt>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Pressable onPress={() => shareText('TCGScanFaox scan log', scanLogCSV(st.scanLog))} style={{ paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderRadius: 4, borderColor: t.accent }}>
+                <Txt v="bodyBold" color={t.accent}>Export CSV</Txt>
+              </Pressable>
+              <Pressable onPress={() => st.clearScanLog()} style={{ paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderRadius: 4, borderColor: t.line }}>
+                <Txt v="bodyBold" color={t.faded}>Clear</Txt>
+              </Pressable>
             </View>
           </Panel>
 

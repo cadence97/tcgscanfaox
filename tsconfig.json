@@ -5,5 +5,5 @@
   },
   // server/ and the image benchmarks are Node scripts with their own dependencies (sharp);
   // they run with tsx, not inside the app, so the app typecheck leaves them out
-  "exclude": ["node_modules", "server", "tools/bench-*.ts", "tools/test-cardhash.ts"]
+  "exclude": ["node_modules", "server", "tools/bench-*.ts", "tools/test-cardhash.ts", "tools/eval-scanlog.ts"]
 }

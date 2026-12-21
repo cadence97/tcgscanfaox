@@ -11,6 +11,7 @@ import type { Game } from '../games/types';
 import { FINISH_LABEL } from '../games/types';
 import { FoilVerdict, FoilWatcher } from './foil';
 import { useStore, withPrice } from '../store';
+import { judgeQuality } from './quality';
 import { identifyByPicture, pictureVerdict } from '../vision/byPicture';
 import { refineWithDetail } from '../vision/detail';
 import { detectLanguage, promoMarks } from './details';
@@ -35,7 +36,7 @@ import { candidateToCard } from '../games/identify';
  *  - The same card isn't added twice in a row unless it leaves the frame in between.
  */
 export type ScanPhase = 'off' | 'searching' | 'found' | 'locked' | 'reading' | 'matched' | 'hold' | 'unsure';
-export type ScanHint = null | 'closer' | 'steady' | 'tilt';
+export type ScanHint = null | 'closer' | 'steady' | 'tilt' | 'glare' | 'dark';
 
 interface Opts {
   cam: RefObject<CameraView | null>;
@@ -72,6 +73,11 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
   const lastGame = useRef<Game | null>(null);
   /** the card that has had its detail look (one per card) */
   const detailDone = useRef<string | null>(null);
+  /** the held card has had a sharp enough frame for its detail look */
+  const detailReady = useRef<string | null>(null);
+  const detailTries = useRef(0);
+  /** when the current card first appeared in the frame (for time-to-recognise) */
+  const firstSeen = useRef(0);
   const [foilSeen, setFoilSeen] = useState<FoilVerdict | null>(null);
   const [game, setGame] = useState<Game | null>(null);
   const geo = useRef({ finder, card });
@@ -80,10 +86,11 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
   cbs.current = { onCard, onRefine };
 
   /** First-pass extras for a fresh match: promo marks seen, language, the close matches. */
-  const finish = async (c: ScannedCard, seen: Look, alts: ScannedCard[]): Promise<ScannedCard> => {
+  const finish = async (c: ScannedCard, seen: Look, alts: ScannedCard[], how: 'picture' | 'text' | 'code', d?: number): Promise<ScannedCard> => {
     const g = c.game ?? 'mtg';
     const marks = promoMarks(seen.placed, g);
-    let out: ScannedCard = { ...c, marks: marks.length ? marks : undefined, alternatives: alts.filter((a) => a.id !== c.id).slice(0, 5) };
+    const scanMeta = { how, d, ms: firstSeen.current ? Date.now() - firstSeen.current : seen.ms, sharp: seen.quality?.sharp, glare: seen.quality?.glare };
+    let out: ScannedCard = { ...c, scanMeta, marks: marks.length ? marks : undefined, alternatives: alts.filter((a) => a.id !== c.id).slice(0, 5) };
     const lang = detectLanguage(seen.placed, g, seen.cjk ?? []);
     if (lang.lang && lang.lang !== (out.lang ?? 'en')) out = await inLanguage(out, lang.lang).catch(() => out);
     return out;
@@ -99,7 +106,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
     if (clues) clues.marks = promoMarks(seen.placed, 'mtg');
     const m = await identifyByPicture(pic, clues, seen.placed, seen.border).catch(() => null);
     if (!m) return undefined;
-    m.card = await finish(m.card, seen, m.group);
+    m.card = await finish(m.card, seen, m.group, 'picture', m.distance);
     lastGame.current = m.game;
     setGame(m.game);
     const key = `${m.card.id}|${m.card.variant ?? ''}`;
@@ -117,6 +124,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
     lastName.current = key;
     lastCard.current = m.card;
     foil.current.reset(m.card.uid);
+    detailTries.current = 0;
     setSeenName(m.card.flavorName ?? (m.card.variant ? `${m.card.name} · ${m.card.variant}` : m.card.name));
     setPhase('matched');
     return m.card;
@@ -131,7 +139,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
       setPhase(seen.quad ? (steady ? 'locked' : 'found') : 'unsure');
       return null;
     }
-    m.card = await finish(m.card, seen, m.candidates.slice(0, 6).map((c) => candidateToCard(g, c)));
+    m.card = await finish(m.card, seen, m.candidates.slice(0, 6).map((c) => candidateToCard(g, c)), 'code');
     const key = `${m.card.id}|${m.card.variant ?? ''}`;
     if (!manual && lastName.current === key) {
       setPhase('hold');
@@ -146,6 +154,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
     lastName.current = key;
     lastCard.current = m.card;
     foil.current.reset(m.card.uid);
+    detailTries.current = 0;
     setSeenName(m.card.variant ? `${m.card.name} · ${m.card.variant}` : m.card.name);
     setPhase('matched');
     return m.card;
@@ -158,13 +167,22 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
       blank.current = 0;
       setQuad(seen.quad);
     } else if (++blank.current >= 2) setQuad(null);
-    setHint(seen.far ? 'closer' : seen.quad && !seen.anyText ? 'steady' : lastCard.current && seen.quad && !foil.current.judge(lastCard.current.game ?? 'mtg').finish ? 'tilt' : null);
+    const q = judgeQuality(seen.quality);
+    setHint(
+      seen.far ? 'closer'
+      : seen.quad && q.hint === 'glare' ? 'glare'
+      : seen.quad && q.hint === 'dark' ? 'dark'
+      : seen.quad && !seen.anyText ? 'steady'
+      : lastCard.current && seen.quad && !foil.current.judge(lastCard.current.game ?? 'mtg').finish ? 'tilt'
+      : null
+    );
 
     // still there? (centre moved less than 8% of the frame since last look)
     const steady =
       !!seen.quad &&
       !!prevQuad.current &&
       Math.hypot(centre(seen.quad)[0] - centre(prevQuad.current)[0], centre(seen.quad)[1] - centre(prevQuad.current)[1]) < geo.current.finder.w * 0.08;
+    if (seen.quad && !prevQuad.current) firstSeen.current = Date.now() - seen.ms;
     prevQuad.current = seen.quad;
 
     // foil / holo / reverse: judge the card that's still in view from its shine over several frames
@@ -179,6 +197,18 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
         lastCard.current = next;
         cbs.current.onRefine?.(held.uid, next);
       }
+    }
+
+    // the detail look for the held card waits for a sharp, glare-free frame (or gives up waiting)
+    if (held && seen.quad && detailDone.current !== held.uid && detailReady.current !== held.uid) {
+      detailTries.current++;
+      if (q.readText || detailTries.current >= 6) detailReady.current = held.uid;
+    }
+
+    // too much glare to recognise anything (tools/bench-quality: >20% blown out → 40%): ask, don't guess
+    if (seen.quad && !manual && !q.recognise) {
+      setPhase('found');
+      return null;
     }
 
     // 1. by picture: the whole card against every card image of all four games
@@ -198,8 +228,8 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
     if (g && g !== 'mtg') return handleOther(g, seen, manual, steady);
 
     let clues = cluesFrom(seen.title, seen.footer);
+    if (!clues.title && seen.whole.length) clues = { ...cluesFrom(seen.whole, []), set: clues.set, number: clues.number, artist: clues.artist, year: clues.year, modernFooter: clues.modernFooter, lang: clues.lang, total: clues.total, star: clues.star };
     clues.marks = promoMarks(seen.placed, 'mtg');
-    if (!clues.title && seen.whole.length) clues = { ...cluesFrom(seen.whole, []), set: clues.set, number: clues.number, artist: clues.artist, year: clues.year, modernFooter: clues.modernFooter, lang: clues.lang };
 
     if (!clues.title && !clues.set) {
       if (!seen.quad && blank.current >= 2) {
@@ -234,7 +264,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
       setPhase('unsure');
       return null;
     }
-    m.card = await finish(m.card, seen, (m.candidates ?? []).slice(0, 6).map((c: any) => mapCard(c, !(c.finishes ?? ['nonfoil']).includes('nonfoil'))));
+    m.card = await finish(m.card, seen, (m.candidates ?? []).slice(0, 6).map((c: any) => mapCard(c, !(c.finishes ?? ['nonfoil']).includes('nonfoil'))), 'text');
     if (!manual && lastName.current && sameName(m.card.name, lastName.current)) {
       setPhase('hold');
       return null;
@@ -249,6 +279,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
     if (!cbs.current.onCard(m.card)) return null;
     lastCard.current = m.card;
     foil.current.reset(m.card.uid);
+    detailTries.current = 0;
     lastName.current = m.card.name;
     setSeenName(m.card.name);
     setPhase('matched');
@@ -270,7 +301,7 @@ export function useAutoScanner({ cam, finder, card, enabled, onCard, onRefine }:
       try {
         // one detail look per card, while it's still held: sharper text, language, close-ups
         const held = lastCard.current;
-        if (!manual && held && detailDone.current !== held.uid) {
+        if (!manual && held && detailDone.current !== held.uid && detailReady.current === held.uid) {
           detailDone.current = held.uid;
           const d = await detailLook(c, geo.current.finder, geo.current.card).catch(() => null);
           if (d?.quad && lastCard.current?.uid === held.uid) {
