@@ -23,7 +23,7 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - name: Card recognition tests
-        run: npx --yes tsx tools/test-parse.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-match.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-layout.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-names.ts
+        run: npx --yes tsx tools/test-parse.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-match.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-layout.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-names.ts && npx --yes tsx --tsconfig tools/tsconfig.test.json tools/test-games.ts
       - run: npx expo prebuild --platform android --no-install --clean
       - name: Use the upload key (when the repo has one)
         env:
