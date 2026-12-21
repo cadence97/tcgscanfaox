@@ -23,7 +23,9 @@
  */
 import sharp from 'sharp';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync, createGunzip } from 'node:zlib';
+import { Readable } from 'node:stream';
+import { createInterface } from 'node:readline';
 import { cardHash, RECORD, writeRecord } from '../src/vision/cardHash';
 
 type Game = 'mtg' | 'pokemon' | 'onepiece' | 'riftbound';
@@ -56,12 +58,37 @@ async function get(url: string, kind: 'json' | 'buf' = 'json', tries = 4): Promi
 }
 
 // ------------------------------------------------------------------ sources
+/**
+ * Every card in a Scryfall bulk file. Scryfall serves either one big JSON array
+ * (`download_uri`, older) or gzipped JSON Lines (`jsonl_download_uri`, current); JSON Lines
+ * is streamed a line at a time so the ~500 MB file never sits in memory whole.
+ */
+export async function* scryfallBulk(bulk: any): AsyncGenerator<any> {
+  const url: string | undefined = bulk?.jsonl_download_uri ?? bulk?.download_uri;
+  if (!url) throw new Error(`Scryfall bulk-data has no download link: ${JSON.stringify(bulk).slice(0, 300)}`);
+  const res = await fetch(url, { headers: UA });
+  if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
+  if (!/\.jsonl(\.gz)?$/.test(url)) {
+    for (const c of (await res.json()) as any[]) yield c;
+    return;
+  }
+  yield* jsonLines(Readable.fromWeb(res.body as any), url.endsWith('.gz'));
+}
+
+/** Parse a (gzipped) JSON Lines stream. */
+export async function* jsonLines(src: NodeJS.ReadableStream, gz: boolean): AsyncGenerator<any> {
+  const lines = createInterface({ input: gz ? src.pipe(createGunzip()) : src, crlfDelay: Infinity });
+  for await (const line of lines) {
+    const t = line.trim();
+    if (t && t !== '[' && t !== ']') yield JSON.parse(t.replace(/,$/, ''));
+  }
+}
+
 async function mtgSources(): Promise<Src[]> {
   const bulk = await get('https://api.scryfall.com/bulk-data/default-cards');
   console.log('  mtg: downloading Scryfall default cards…');
-  const cards: any[] = await get(bulk.download_uri);
   const out: Src[] = [];
-  for (const c of cards) {
+  for await (const c of scryfallBulk(bulk)) {
     if (c.digital || !(c.games ?? []).includes('paper') || c.layout === 'art_series') continue;
     // Battles are printed sideways: turn them upright like the other landscape cards
     const sideways = c.layout === 'battle' || /\bBattle\b/.test(c.type_line ?? '');
@@ -139,6 +166,9 @@ async function hashImage(s: Src): Promise<Buffer | null> {
 }
 
 // ------------------------------------------------------------------ build
+if (process.argv[1] && /build-image-index/.test(process.argv[1])) await main();
+
+async function main() {
 mkdirSync(`${OUT}/index`, { recursive: true });
 const meta: Record<string, any> = {};
 for (const game of ONLY) {
@@ -181,3 +211,4 @@ for (const game of ONLY) {
   console.log(`  ${game}: ${recs.length} fingerprints (${fetched} new, ${failed} failed) in ${meta[game].seconds}s`);
 }
 writeFileSync(`${OUT}/index/meta.json`, JSON.stringify({ version: 1, games: meta }));
+}
